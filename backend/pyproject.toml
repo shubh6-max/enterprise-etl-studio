@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "etl-studio-backend"
+version = "0.1.0"
+description = "ETL Studio backend"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "pydantic>=2.9",
+    "pydantic-settings",
+    "sqlalchemy>=2.0",
+    "alembic",
+    "structlog",
+    "sqlglot",
+    "pyodbc",
+    "pyarrow",
+    "langchain-core",
+    "langchain-openai",
+    "langchain-groq",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "httpx",
+    "ruff",
+    "mypy",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/etl_studio"]
+
+[tool.pytest.ini_options]
+# Paths are relative to rootdir (backend/); run from repo root as `pytest backend/tests`.
+testpaths = ["tests"]
+markers = ["sqlserver: needs local SQL Server (ETL_SQLSERVER_DSN)"]
+addopts = "-m 'not sqlserver'"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"

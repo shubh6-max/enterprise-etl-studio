@@ -3,7 +3,7 @@
 ## Python environment
 - Shared venv: `.venv/` at repo root, Python 3.12 (created with `uv venv .venv --python 3.12`).
 - Always run Python via `.venv/Scripts/python.exe` (Windows). Never use the system Python (3.14).
-- Install packages with `uv pip install ...` (uv auto-detects `.venv`). Record every dependency in the requirements file; don't install ad hoc.
+- Install packages with `uv pip install ...` (uv auto-detects `.venv`). Record every dependency in `backend/pyproject.toml`; don't install ad hoc.
 
 ## Code navigation
 - `.codegraph/` index exists: use `codegraph_explore` (MCP) or `codegraph explore "<query>"` before grep/reading files.
@@ -14,4 +14,13 @@
 - LLM: Azure OpenAI or Groq, chosen per conversation in the UI. No silent fallback.
 - Frontend: Vite + React + TS, MathCo "Daylight" visual direction.
 - No write to a target schema or schedule without a recorded approval for that version's content hash.
-- Legacy code (`agents/`, `core/`, `utils/`, `llm/`, `run.py`) is reference only.
+- Legacy code (`legacy/`: `agents/`, `core/`, `utils/`, `llm/`, `run.py`) is reference only.
+
+## Commands
+Run everything from the repo root, always passing a path (pytest/ruff/mypy pick up `backend/pyproject.toml`).
+- Install: `uv pip install -e "backend[dev]"`
+- Unit tests: `.venv/Scripts/python.exe -m pytest backend/tests -q` (excludes `sqlserver`-marked tests)
+- Single file: `.venv/Scripts/python.exe -m pytest backend/tests/unit/test_smoke.py -q`
+- SQL Server integration tests (need local SQL Server, `ETL_SQLSERVER_DSN`): `.venv/Scripts/python.exe -m pytest backend/tests -m sqlserver -q`
+- Lint: `.venv/Scripts/python.exe -m ruff check backend` and `.venv/Scripts/python.exe -m ruff format --check backend`
+- Types: `.venv/Scripts/python.exe -m mypy --config-file backend/pyproject.toml backend/src`

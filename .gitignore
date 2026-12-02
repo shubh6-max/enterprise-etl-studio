@@ -17,9 +17,15 @@ __pycache__/
 
 Fictional Sales Data/
 
-ai_etl\
+ai_etl/
 
-final_state_snapshots\
+final_state_snapshots/
 
 # CodeGraph index (local)
 .codegraph/
+
+# Local data / secrets
+data/
+*.parquet
+.env*
+!.env.example
