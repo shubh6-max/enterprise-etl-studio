@@ -39,7 +39,7 @@ packages = ["src/etl_studio"]
 # Paths are relative to rootdir (backend/); run from repo root as `pytest backend/tests`.
 testpaths = ["tests"]
 markers = ["sqlserver: needs local SQL Server (ETL_SQLSERVER_DSN)"]
-addopts = "-m 'not sqlserver'"
+addopts = "-m 'not sqlserver' --import-mode=importlib"
 
 [tool.ruff]
 line-length = 100

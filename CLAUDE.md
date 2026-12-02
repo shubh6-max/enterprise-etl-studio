@@ -17,7 +17,7 @@
 - Legacy code (`legacy/`: `agents/`, `core/`, `utils/`, `llm/`, `run.py`) is reference only.
 
 ## Commands
-Run everything from the repo root, always passing a path (pytest/ruff/mypy pick up `backend/pyproject.toml`).
+Run everything from the repo root, always passing a path (pytest and ruff discover `backend/pyproject.toml`; mypy needs `--config-file`).
 - Install: `uv pip install -e "backend[dev]"`
 - Unit tests: `.venv/Scripts/python.exe -m pytest backend/tests -q` (excludes `sqlserver`-marked tests)
 - Single file: `.venv/Scripts/python.exe -m pytest backend/tests/unit/test_smoke.py -q`
