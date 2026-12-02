@@ -22,10 +22,12 @@ _SECRET_KEY_PARTS = (
     "private_key",
 )
 # Credentials embedded in free text, e.g. an ODBC connection string in an error message.
-# ODBC allows PWD={a;b} (with "}}" as an escaped "}"), and spaces around "=".
-_PWD_PATTERN = re.compile(r"(?i)(pwd|password)\s*=\s*(\{(?:[^}]|\}\})*\}|[^;]*)")
-# URL userinfo, e.g. postgresql://user:pass@host/db (password may not contain "@" or "/").
-_URL_CRED_PATTERN = re.compile(r"(://[^/\s:@]+:)[^@\s/]+@")
+# ODBC allows PWD={a;b} (with "}}" as an escaped "}"), and spaces around "=". Possessive
+# quantifiers (Python 3.11+) keep unclosed "{" from causing quadratic backtracking.
+_PWD_PATTERN = re.compile(r"(?i)(pwd|password)\s*=\s*(\{(?:[^}]++|\}\})*+\}|[^;]*)")
+# URL userinfo, e.g. postgresql://user:pass@host/db or redis://:pass@host (empty user allowed;
+# password may not contain "@" or "/").
+_URL_CRED_PATTERN = re.compile(r"(://[^/\s:@]*:)[^@\s/]+@")
 _MASK = "***"
 
 

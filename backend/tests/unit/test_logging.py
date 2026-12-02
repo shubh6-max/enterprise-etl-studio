@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 import structlog
@@ -86,3 +87,15 @@ def test_redact_text_masks_url_credentials() -> None:
     assert "postgresql://etl:***@db.example.com:5432/app" in out
     # No password present: left alone.
     assert redact_text("postgresql://etl@host/db") == "postgresql://etl@host/db"
+    # Empty user part (e.g. Redis): the password must still be masked.
+    assert redact_text("redis://:s3cret@host:6379/0") == "redis://:***@host:6379/0"
+
+
+def test_redact_text_cost_is_bounded_on_unclosed_braces() -> None:
+    # Many unclosed "PWD={" must not trigger regex backtracking blow-up (synchronous on every log).
+    n = 3000  # ~21KB
+    start = time.perf_counter()
+    out = redact_text("PWD={a;" * n)
+    elapsed = time.perf_counter() - start
+    assert elapsed < 1.0, f"redact_text took {elapsed:.2f}s on {n * 7} chars"
+    assert out == "PWD=***;" * n  # nothing of the secret survives
