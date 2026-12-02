@@ -4,8 +4,10 @@ Revision ID: 0001
 Revises:
 Create Date: 2026-12-02
 
-Hand-reviewed after autogenerate: tables are listed parents-first; pipelines.current_version_id
-has no foreign key (it would make pipelines and pipeline_versions circular).
+Hand-reviewed after autogenerate: tables are listed parents-first; every primary key, unique and
+foreign key constraint has an explicit name from the Base naming convention; and
+pipelines.current_version_id has no foreign key (it would make pipelines and pipeline_versions
+circular).
 """
 
 from collections.abc import Sequence
@@ -29,8 +31,8 @@ def upgrade() -> None:
         sa.Column("send_sample_rows", sa.Boolean(), nullable=False),
         sa.Column("created_by", sa.String(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("name"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_connections")),
+        sa.UniqueConstraint("name", name=op.f("uq_connections_name")),
     )
     op.create_table(
         "pipelines",
@@ -44,8 +46,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["connection_id"],
             ["connections.id"],
+            name=op.f("fk_pipelines_connection_id_connections"),
         ),
-        sa.PrimaryKeyConstraint("id"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_pipelines")),
     )
     op.create_table(
         "threads",
@@ -56,10 +59,9 @@ def upgrade() -> None:
         sa.Column("created_by", sa.String(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(
-            ["connection_id"],
-            ["connections.id"],
+            ["connection_id"], ["connections.id"], name=op.f("fk_threads_connection_id_connections")
         ),
-        sa.PrimaryKeyConstraint("id"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_threads")),
     )
     op.create_table(
         "llm_usage",
@@ -72,10 +74,9 @@ def upgrade() -> None:
         sa.Column("input_tokens", sa.Integer(), nullable=False),
         sa.Column("output_tokens", sa.Integer(), nullable=False),
         sa.ForeignKeyConstraint(
-            ["thread_id"],
-            ["threads.id"],
+            ["thread_id"], ["threads.id"], name=op.f("fk_llm_usage_thread_id_threads")
         ),
-        sa.PrimaryKeyConstraint("id"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_llm_usage")),
     )
     op.create_table(
         "pipeline_versions",
@@ -94,9 +95,10 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["pipeline_id"],
             ["pipelines.id"],
+            name=op.f("fk_pipeline_versions_pipeline_id_pipelines"),
         ),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("pipeline_id", "number"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_pipeline_versions")),
+        sa.UniqueConstraint("pipeline_id", "number", name=op.f("uq_pipeline_versions_pipeline_id")),
     )
     op.create_table(
         "approvals",
@@ -111,8 +113,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["pipeline_version_id"],
             ["pipeline_versions.id"],
+            name=op.f("fk_approvals_pipeline_version_id_pipeline_versions"),
         ),
-        sa.PrimaryKeyConstraint("id"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_approvals")),
     )
     op.create_table(
         "runs",
@@ -125,14 +128,14 @@ def upgrade() -> None:
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(
-            ["pipeline_id"],
-            ["pipelines.id"],
+            ["pipeline_id"], ["pipelines.id"], name=op.f("fk_runs_pipeline_id_pipelines")
         ),
         sa.ForeignKeyConstraint(
             ["pipeline_version_id"],
             ["pipeline_versions.id"],
+            name=op.f("fk_runs_pipeline_version_id_pipeline_versions"),
         ),
-        sa.PrimaryKeyConstraint("id"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_runs")),
     )
     op.create_table(
         "alerts",
@@ -144,14 +147,10 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("acknowledged_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(
-            ["pipeline_id"],
-            ["pipelines.id"],
+            ["pipeline_id"], ["pipelines.id"], name=op.f("fk_alerts_pipeline_id_pipelines")
         ),
-        sa.ForeignKeyConstraint(
-            ["run_id"],
-            ["runs.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
+        sa.ForeignKeyConstraint(["run_id"], ["runs.id"], name=op.f("fk_alerts_run_id_runs")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_alerts")),
     )
     op.create_table(
         "audit_log",
@@ -167,14 +166,14 @@ def upgrade() -> None:
         sa.Column("outcome", sa.String(), nullable=False),
         sa.Column("error", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(
-            ["approval_id"],
-            ["approvals.id"],
+            ["approval_id"], ["approvals.id"], name=op.f("fk_audit_log_approval_id_approvals")
         ),
         sa.ForeignKeyConstraint(
             ["connection_id"],
             ["connections.id"],
+            name=op.f("fk_audit_log_connection_id_connections"),
         ),
-        sa.PrimaryKeyConstraint("id"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_audit_log")),
     )
     op.create_table(
         "deployments",
@@ -186,14 +185,14 @@ def upgrade() -> None:
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(
-            ["approval_id"],
-            ["approvals.id"],
+            ["approval_id"], ["approvals.id"], name=op.f("fk_deployments_approval_id_approvals")
         ),
         sa.ForeignKeyConstraint(
             ["pipeline_version_id"],
             ["pipeline_versions.id"],
+            name=op.f("fk_deployments_pipeline_version_id_pipeline_versions"),
         ),
-        sa.PrimaryKeyConstraint("id"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_deployments")),
     )
     op.create_table(
         "run_steps",
@@ -205,11 +204,8 @@ def upgrade() -> None:
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
-        sa.ForeignKeyConstraint(
-            ["run_id"],
-            ["runs.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
+        sa.ForeignKeyConstraint(["run_id"], ["runs.id"], name=op.f("fk_run_steps_run_id_runs")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_run_steps")),
     )
 
 

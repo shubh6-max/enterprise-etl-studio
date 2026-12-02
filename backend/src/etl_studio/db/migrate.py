@@ -14,7 +14,12 @@ _BACKEND_DIR = Path(__file__).resolve().parents[3]
 def upgrade_to_head(url: str) -> None:
     """Migrate the database at ``url`` to the latest revision, independent of the CWD."""
     parsed = make_url(url)
-    if parsed.get_backend_name() == "sqlite" and parsed.database not in (None, "", ":memory:"):
+    if parsed.get_backend_name() == "sqlite":
+        if parsed.database in (None, "", ":memory:"):
+            raise ValueError(
+                "upgrade_to_head needs a file-based SQLite database: an in-memory one would be "
+                "discarded as soon as the migration connection closes."
+            )
         # SQLite creates the file but not its directory (default URL is ./data/app.db).
         Path(str(parsed.database)).parent.mkdir(parents=True, exist_ok=True)
 

@@ -1,5 +1,7 @@
 """App database: models, engine setup and the initial Alembic migration."""
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -112,3 +114,48 @@ def test_sqlite_foreign_keys_enforced(session: Session) -> None:
     session.add(Thread(title="t", provider="groq", connection_id="missing", created_by="u"))
     with pytest.raises(sa.exc.IntegrityError):
         session.commit()
+
+
+@pytest.mark.parametrize("url", ["sqlite://", "sqlite:///:memory:"])
+def test_upgrade_rejects_in_memory_sqlite(url: str) -> None:
+    with pytest.raises(ValueError, match="in-memory"):
+        upgrade_to_head(url)
+
+
+def _constraint_names(engine: sa.Engine) -> dict[str, tuple[object, ...]]:
+    """Primary key, unique and foreign key constraint names per table."""
+    insp = sa.inspect(engine)
+    return {
+        table: (
+            insp.get_pk_constraint(table)["name"],
+            sorted(u["name"] or "" for u in insp.get_unique_constraints(table)),
+            sorted(fk["name"] or "" for fk in insp.get_foreign_keys(table)),
+        )
+        for table in sorted(insp.get_table_names())
+        if table != "alembic_version"
+    }
+
+
+def test_constraint_names_follow_convention_and_match_migration(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'app.db'}"
+    upgrade_to_head(url)
+    migrated = make_engine(url)
+    created = make_engine("sqlite://")
+    Base.metadata.create_all(created)
+    try:
+        migrated_names = _constraint_names(migrated)
+        assert migrated_names == _constraint_names(created)
+    finally:
+        migrated.dispose()
+        created.dispose()
+    assert migrated_names["connections"][:2] == ("pk_connections", ["uq_connections_name"])
+    assert migrated_names["pipeline_versions"][2] == ["fk_pipeline_versions_pipeline_id_pipelines"]
+
+
+def test_importing_db_package_registers_models() -> None:
+    # A fresh interpreter: in this process other tests have already imported the models.
+    code = "import etl_studio.db as d; print(len(d.Base.metadata.tables))"
+    out = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == str(len(EXPECTED_TABLES))
