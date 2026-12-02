@@ -3,9 +3,20 @@
 Python 3.12. Parses with sqlglot, allows a per-operation set of root statements, walks the whole
 tree for anything forbidden, and returns SQL re-rendered from the checked tree (never the raw
 input), so what runs is what was checked.
+
+Known limitations:
+- A line that is only GO is rejected even inside a string literal or comment (fails closed).
+- Syntax sqlglot cannot parse is rejected, e.g. INSERT ... WITH (TABLOCK), CHANGETABLE and
+  ODBC escapes such as {fn ...}.
+- TOP ... WITH TIES and TOP ... PERCENT are replaced by a plain TOP n.
+- target_schema is carried for callers; the guard itself does not use it.
+- Only tsql side-effect functions are considered (OPENROWSET and friends, NEXT VALUE FOR);
+  other dialects' side-effect functions (e.g. sqlite load_extension) are not blocked.
+- Identifiers compare with ASCII-only case folding, so look-alike letters never match.
 """
 
 import hashlib
+import logging
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -13,6 +24,12 @@ from enum import StrEnum
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ErrorLevel
+
+# sqlglot logs the raw input (e.g. on its Command fallback), which may carry passwords. It never
+# logs at CRITICAL, so this silences every sqlglot record.
+logging.getLogger("sqlglot").setLevel(logging.CRITICAL)
+
+MAX_ROW_LIMIT = 1_000_000
 
 
 class Operation(StrEnum):
@@ -30,6 +47,12 @@ class GuardContext:
     approved_objects: frozenset[str] = frozenset()  # lower-case "schema.name"
     row_limit: int = 1000
 
+    def __post_init__(self) -> None:
+        if not (isinstance(self.row_limit, int) and 1 <= self.row_limit <= MAX_ROW_LIMIT):
+            raise ValueError(f"row_limit must be an integer from 1 to {MAX_ROW_LIMIT}.")
+        if not self.scratch_schema.strip() or not self.target_schema.strip():
+            raise ValueError("scratch_schema and target_schema must not be blank.")
+
 
 class SqlRejected(Exception):
     """The statement is not allowed; `reason` is a user-facing sentence (no SQL echoed)."""
@@ -40,7 +63,6 @@ class SqlRejected(Exception):
 
 
 # A line holding only GO (optional repeat count / trailing comment) is an SSMS batch separator.
-# A GO line inside a string literal is rejected too: a false positive, but it fails closed.
 _GO_LINE = re.compile(r"^\s*GO(?:\s+\d+)?\s*(?:--.*)?$", re.IGNORECASE | re.MULTILINE)
 
 # Statement nodes that may never appear below the (separately allowlisted) root. exp.Drop and
@@ -76,9 +98,16 @@ _WRITE_KINDS = (
     "Only SELECT ... INTO, CREATE TABLE, DROP TABLE, INSERT and TRUNCATE TABLE are allowed."
 )
 
+# ASCII-only lower-casing: str.lower() folds look-alikes such as the Kelvin sign onto "k".
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
-def check_statement(sql: str, operation: Operation, ctx: GuardContext) -> str:
-    """Return the SQL to execute (normalised, row-limited for READ) or raise SqlRejected."""
+
+def check_statement(sql: str, operation: Operation | str, ctx: GuardContext) -> str:
+    """Return the SQL to execute (normalised, row-limited for READ) or raise SqlRejected.
+
+    `operation` may be a plain string such as "read"; an unknown value raises ValueError.
+    """
+    operation = Operation(operation)
     tree = _parse_one(sql, ctx.dialect)
     _validate(tree, operation, ctx)
     if operation is Operation.READ and isinstance(tree, exp.Query):  # _validate ensures Query
@@ -124,9 +153,11 @@ def _validate(tree: exp.Expr, operation: Operation, ctx: GuardContext) -> None:
             )
         targets: list[exp.Expr] = []
         own_into = None
-    else:
+    elif operation is Operation.SCRATCH_WRITE or operation is Operation.DEPLOY:
         targets = _write_targets(tree)
         own_into = tree.args.get("into") if isinstance(tree, exp.Select) else None
+    else:
+        raise ValueError(f"Unknown operation {operation!r}.")
 
     for node in tree.walk():
         if node is not tree and isinstance(node, _NESTED_FORBIDDEN):
@@ -148,8 +179,12 @@ def _func_name(node: exp.Func) -> str:
     return (node.name if isinstance(node, exp.Anonymous) else node.sql_name()).upper()
 
 
+def _fold(name: str) -> str:
+    return name.translate(_ASCII_LOWER)
+
+
 def _write_targets(tree: exp.Expr) -> list[exp.Expr]:
-    """The tables a permitted write statement writes to; rejects any other root statement."""
+    """Tables a permitted write writes to or references (foreign keys); rejects other roots."""
     kind = str(tree.args.get("kind") or "").upper()
     if isinstance(tree, exp.Create) and tree.find(exp.TemporaryProperty):
         raise SqlRejected("Writes to temporary tables are not allowed.")
@@ -160,12 +195,19 @@ def _write_targets(tree: exp.Expr) -> list[exp.Expr]:
     elif isinstance(tree, exp.Drop) and kind == "TABLE":
         found = list(tree.args.get("tables") or [tree.this])
     elif isinstance(tree, exp.Insert):
+        # sqlglot drops DEFAULT VALUES when rendering, leaving a bare INSERT INTO t.
+        if tree.args.get("default") or tree.expression is None:
+            raise SqlRejected(
+                "INSERT ... DEFAULT VALUES is not supported; use INSERT ... VALUES or SELECT."
+            )
         found = [tree.this]
     elif isinstance(tree, exp.TruncateTable):
         found = list(tree.expressions)
     else:
         raise SqlRejected(_WRITE_KINDS)
-    # CREATE TABLE t (cols) / INSERT INTO t (cols) wrap the table in a Schema node.
+    # A foreign key ties the new table to the one it references, so that must be in scope too.
+    found += [ref.this for ref in tree.find_all(exp.Reference)]
+    # CREATE TABLE t (cols) / INSERT INTO t (cols) / REFERENCES t (cols) wrap the table in Schema.
     return [t.this if isinstance(t, exp.Schema) else t for t in found]
 
 
@@ -178,16 +220,17 @@ def _check_target(target: exp.Expr, operation: Operation, ctx: GuardContext) -> 
     if not target.db:
         raise SqlRejected("Write targets must be schema-qualified, such as scratch.my_table.")
     if target.catalog and (
-        ctx.target_database is None or target.catalog.lower() != ctx.target_database.lower()
+        ctx.target_database is None or _fold(target.catalog) != _fold(ctx.target_database)
     ):
         raise SqlRejected("Writes are only allowed in the target database.")
-    if operation is Operation.SCRATCH_WRITE and target.db.lower() != ctx.scratch_schema.lower():
-        raise SqlRejected(f"Writes are only allowed in the {ctx.scratch_schema} schema here.")
-    if (
-        operation is Operation.DEPLOY
-        and f"{target.db}.{target.name}".lower() not in ctx.approved_objects
-    ):
-        raise SqlRejected("Deploy can only write to objects approved for this version.")
+    if operation is Operation.SCRATCH_WRITE:
+        if _fold(target.db) != _fold(ctx.scratch_schema):
+            raise SqlRejected(f"Writes are only allowed in the {ctx.scratch_schema} schema here.")
+    elif operation is Operation.DEPLOY:
+        if _fold(f"{target.db}.{target.name}") not in ctx.approved_objects:
+            raise SqlRejected("Deploy can only write to objects approved for this version.")
+    else:
+        raise SqlRejected("Writes are not allowed for this operation.")
 
 
 def _apply_row_limit(tree: exp.Query, row_limit: int) -> exp.Query:
@@ -195,7 +238,15 @@ def _apply_row_limit(tree: exp.Query, row_limit: int) -> exp.Query:
     existing = _plain_limit(tree.args.get("limit"))
     if existing is not None and existing <= row_limit:
         return tree
-    # On a set operation sqlglot bounds the final result (tsql wraps it in a subquery).
+    # On a set operation sqlglot bounds the final result; tsql wraps it in a subquery, where a
+    # table-qualified ORDER BY column would no longer resolve.
+    order = tree.args.get("order")
+    if isinstance(tree, exp.SetOperation) and order is not None:
+        if any(col.table for col in order.find_all(exp.Column)):
+            raise SqlRejected(
+                "Order a UNION, INTERSECT or EXCEPT by output column names or positions,"
+                " not table-qualified columns."
+            )
     return tree.limit(row_limit)
 
 
@@ -217,8 +268,12 @@ def _plain_limit(limit: object) -> int | None:
 
 def _render(tree: exp.Expr, dialect: str) -> str:
     try:
-        # comments=False: sqlglot rewrites `--` comments as /* */, so never echo them back.
-        return tree.sql(dialect=dialect, comments=False, unsupported_level=ErrorLevel.RAISE)
+        return tree.sql(
+            dialect=dialect,
+            comments=False,  # sqlglot rewrites `--` comments as /* */; never echo them back
+            normalize_functions=False,  # keep user function names as written (fn_my_tvf)
+            unsupported_level=ErrorLevel.RAISE,
+        )
     except Exception:
         raise SqlRejected(
             "This statement cannot be expressed safely in the target SQL dialect."
