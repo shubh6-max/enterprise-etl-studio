@@ -40,3 +40,49 @@ def test_configure_logging_emits_redacted_json(capsys: pytest.CaptureFixture[str
 def test_configure_logging_rejects_unknown_level() -> None:
     with pytest.raises(ValueError, match="Unknown log level"):
         configure_logging("LOUD")
+
+
+def test_redacts_exception_values() -> None:
+    out = redact_secrets(
+        None, "error", {"event": "x", "error": RuntimeError("Server=a;PWD=hunter2;")}
+    )
+    assert "hunter2" not in str(out["error"]) and "PWD=***" in str(out["error"])
+
+
+def test_redacts_inside_lists_and_tuples() -> None:
+    out = redact_secrets(
+        None,
+        "error",
+        {"event": "x", "parts": ["Server=a;PWD=hunter2;"], "pair": ("a", {"pwd": "p"}, "PWD=zz")},
+    )
+    assert out["parts"] == ["Server=a;PWD=***;"]
+    assert out["pair"] == ["a", {"pwd": "***"}, "PWD=***"]
+
+
+@pytest.mark.parametrize(
+    "key", ["api_key", "API_KEY", "apikey", "access_token", "token", "key", "Password", "dsn",
+            "client_secret", "db_pwd", "credentials", "private_key", "access_key"],
+)  # fmt: skip
+def test_masks_secret_key_names(key: str) -> None:
+    assert redact_secrets(None, "info", {"event": "x", key: "v"})[key] == "***"
+
+
+@pytest.mark.parametrize("key", ["prompt_tokens", "max_tokens", "primary_key", "rows", "monkey"])
+def test_does_not_mask_benign_key_names(key: str) -> None:
+    assert redact_secrets(None, "info", {"event": "x", key: 7})[key] == 7
+
+
+def test_redact_text_is_brace_and_space_aware() -> None:
+    braced = redact_text("Server=a;PWD={ab;cd};UID=u")
+    assert "ab" not in braced and "cd" not in braced and braced == "Server=a;PWD=***;UID=u"
+    escaped = redact_text("PWD={ab}}cd};UID=u")  # ODBC escapes "}" as "}}"
+    assert "ab" not in escaped and "cd" not in escaped and escaped == "PWD=***;UID=u"
+    assert redact_text("PWD = x;UID=u") == "PWD=***;UID=u"
+
+
+def test_redact_text_masks_url_credentials() -> None:
+    out = redact_text("could not connect to postgresql://etl:s3cret@db.example.com:5432/app")
+    assert "s3cret" not in out
+    assert "postgresql://etl:***@db.example.com:5432/app" in out
+    # No password present: left alone.
+    assert redact_text("postgresql://etl@host/db") == "postgresql://etl@host/db"

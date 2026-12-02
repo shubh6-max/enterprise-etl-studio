@@ -8,31 +8,53 @@ from typing import Any
 import structlog
 from structlog.typing import EventDict
 
-# Event-dict keys whose values are masked outright (case-insensitive substring match).
-_SECRET_KEY_PARTS = ("password", "pwd", "secret", "key", "token", "dsn")
+# Event-dict key names whose values are masked outright (compared case-insensitively). Substring
+# parts are specific on purpose: a bare "key"/"token" would also mask prompt_tokens, primary_key.
+_SECRET_KEY_PARTS = (
+    "password",
+    "pwd",
+    "secret",
+    "dsn",
+    "credential",
+    "apikey",
+    "api_key",
+    "access_key",
+    "private_key",
+)
 # Credentials embedded in free text, e.g. an ODBC connection string in an error message.
-_TEXT_PATTERN = re.compile(r"(?i)(pwd|password)=[^;]*")
+# ODBC allows PWD={a;b} (with "}}" as an escaped "}"), and spaces around "=".
+_PWD_PATTERN = re.compile(r"(?i)(pwd|password)\s*=\s*(\{(?:[^}]|\}\})*\}|[^;]*)")
+# URL userinfo, e.g. postgresql://user:pass@host/db (password may not contain "@" or "/").
+_URL_CRED_PATTERN = re.compile(r"(://[^/\s:@]+:)[^@\s/]+@")
 _MASK = "***"
 
 
 def redact_text(s: str) -> str:
-    """Mask ``PWD=`` / ``Password=`` values inside free text, keeping the key name."""
-    return _TEXT_PATTERN.sub(r"\1=" + _MASK, s)
+    """Mask ``PWD=`` / ``Password=`` values and ``://user:pass@`` URL credentials in free text."""
+    s = _PWD_PATTERN.sub(r"\1=" + _MASK, s)
+    return _URL_CRED_PATTERN.sub(r"\1" + _MASK + "@", s)
+
+
+def _is_secret_key(key: Any) -> bool:
+    name = str(key).lower()
+    return name == "key" or name.endswith("token") or any(p in name for p in _SECRET_KEY_PARTS)
 
 
 def _redact_value(value: Any) -> Any:
     if isinstance(value, str):
         return redact_text(value)
+    if isinstance(value, BaseException):
+        # Rendered via str()/repr() downstream, so scrub that text now.
+        return redact_text(repr(value))
     if isinstance(value, dict):
         return _redact_mapping(value)
+    if isinstance(value, list | tuple):
+        return [_redact_value(v) for v in value]
     return value
 
 
 def _redact_mapping(d: Mapping[Any, Any]) -> dict[Any, Any]:
-    return {
-        k: _MASK if any(p in str(k).lower() for p in _SECRET_KEY_PARTS) else _redact_value(v)
-        for k, v in d.items()
-    }
+    return {k: _MASK if _is_secret_key(k) else _redact_value(v) for k, v in d.items()}
 
 
 def redact_secrets(_: Any, __: str, event_dict: EventDict) -> dict[str, Any]:
