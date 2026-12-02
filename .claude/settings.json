@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/Scripts/python *)",
+      "Bash(.venv/Scripts/python.exe *)",
+      "Bash(uv pip list*)",
+      "Bash(uv pip show *)",
+      "Bash(uv pip freeze*)",
+      "Bash(codegraph explore *)"
+    ],
+    "ask": [
+      "Bash(uv pip install *)",
+      "Bash(uv pip uninstall *)"
+    ]
+  }
+}

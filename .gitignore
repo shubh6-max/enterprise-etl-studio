@@ -12,8 +12,14 @@ __pycache__/
 # VS Code
 .vscode/
 
+# Brainstorm mockups (local only)
+.superpowers/
+
 Fictional Sales Data/
 
 ai_etl\
 
 final_state_snapshots\
+
+# CodeGraph index (local)
+.codegraph/
