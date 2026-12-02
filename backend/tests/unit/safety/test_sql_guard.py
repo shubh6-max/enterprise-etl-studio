@@ -245,6 +245,44 @@ def test_sqlglot_never_logs_the_sql(caplog: pytest.LogCaptureFixture) -> None:
     assert "Hunter2" not in caplog.text
 
 
+class _RootSpy(logging.Handler):
+    """Collects every record that reaches the root logger."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.DEBUG)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+def test_sqlglot_stays_silent_even_if_its_level_is_lowered(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Not caplog: pytest also attaches its handlers to non-propagating loggers, which would
+    # capture the record directly. A handler on the root logger sees only what propagates.
+    sqlglot_log = logging.getLogger("sqlglot")
+    root = logging.getLogger()
+    spy = _RootSpy()
+    saved_level = sqlglot_log.level
+    root.addHandler(spy)
+    sqlglot_log.setLevel(logging.DEBUG)  # what a later logging setup might do
+    try:
+        with pytest.raises(SqlRejected):
+            check_statement(
+                "CREATE LOGIN evil WITH PASSWORD = 'Hunter2!secret'", Operation.SCRATCH_WRITE, CTX
+            )
+    finally:
+        sqlglot_log.setLevel(saved_level)
+        root.removeHandler(spy)
+    assert not spy.records
+    captured = capsys.readouterr()
+    assert "Hunter2" not in captured.out + captured.err
+    # Without a handler of its own, Python's last-resort handler would print WARNING+ to stderr.
+    assert not sqlglot_log.propagate
+    assert any(isinstance(h, logging.NullHandler) for h in sqlglot_log.handlers)
+
+
 # --- Operation values ------------------------------------------------------------------------
 
 
@@ -287,6 +325,29 @@ def test_unknown_operation_is_rejected() -> None:
 def test_guard_context_rejects_bad_values(changes: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         dataclasses.replace(CTX, **changes)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"scratch_schema": "etl"},  # same as target_schema
+        {"scratch_schema": "ETL"},  # differs only by ASCII case
+        {"target_schema": "SCRATCH"},
+        {"row_limit": True},
+        {"row_limit": False},
+        {"target_schema": None},
+        {"scratch_schema": 5},
+        {"target_schema": b"etl"},
+    ],
+)
+def test_guard_context_rejects_hardened_values(changes: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        dataclasses.replace(CTX, **changes)  # type: ignore[arg-type]
+
+
+def test_guard_context_schemas_that_only_look_alike_are_distinct() -> None:
+    # The guard folds ASCII only, so the Kelvin sign is not "k"; these really are two schemas.
+    dataclasses.replace(CTX, target_schema="etl_k", scratch_schema="etl_" + chr(0x212A))
 
 
 def test_guard_context_row_limit_bounds_are_inclusive() -> None:

@@ -26,8 +26,13 @@ from sqlglot import exp
 from sqlglot.errors import ErrorLevel
 
 # sqlglot logs the raw input (e.g. on its Command fallback), which may carry passwords. It never
-# logs at CRITICAL, so this silences every sqlglot record.
-logging.getLogger("sqlglot").setLevel(logging.CRITICAL)
+# logs at CRITICAL, so this silences every sqlglot record. If someone later lowers the level, the
+# records still go nowhere: propagate=False keeps them off the root handlers, and the NullHandler
+# stops Python's last-resort handler from printing them to stderr.
+_sqlglot_log = logging.getLogger("sqlglot")
+_sqlglot_log.setLevel(logging.CRITICAL)
+_sqlglot_log.propagate = False
+_sqlglot_log.addHandler(logging.NullHandler())
 
 MAX_ROW_LIMIT = 1_000_000
 
@@ -48,10 +53,18 @@ class GuardContext:
     row_limit: int = 1000
 
     def __post_init__(self) -> None:
-        if not (isinstance(self.row_limit, int) and 1 <= self.row_limit <= MAX_ROW_LIMIT):
+        # bool is an int subclass, so True would otherwise pass as a row limit of 1.
+        if isinstance(self.row_limit, bool) or not (
+            isinstance(self.row_limit, int) and 1 <= self.row_limit <= MAX_ROW_LIMIT
+        ):
             raise ValueError(f"row_limit must be an integer from 1 to {MAX_ROW_LIMIT}.")
+        if not (isinstance(self.scratch_schema, str) and isinstance(self.target_schema, str)):
+            raise ValueError("scratch_schema and target_schema must be strings.")
         if not self.scratch_schema.strip() or not self.target_schema.strip():
             raise ValueError("scratch_schema and target_schema must not be blank.")
+        # The guard compares schemas with the same ASCII fold, so these would be one schema.
+        if _fold(self.scratch_schema) == _fold(self.target_schema):
+            raise ValueError("scratch_schema must differ from target_schema.")
 
 
 class SqlRejected(Exception):
