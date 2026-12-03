@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router'
 import { EmptyScreen } from './EmptyScreen'
+import { SourcesScreen } from '../sources/SourcesScreen'
 import { Rail } from './Rail'
 
 /** Rail + routed screen. Router and query providers come from the caller (App or tests). */
@@ -11,7 +12,7 @@ export function AppShell() {
         <Routes>
           <Route path="/" element={<Navigate to="/build" replace />} />
           <Route path="/build" element={<EmptyScreen title="New pipeline" body="The build workspace is on its way." />} />
-          <Route path="/sources" element={<EmptyScreen title="Data sources" body="" />} />
+          <Route path="/sources" element={<SourcesScreen />} />
           <Route
             path="/pipelines"
             element={<EmptyScreen title="Pipelines" body="Pipelines arrive with scheduling and monitoring." />}
