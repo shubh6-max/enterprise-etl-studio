@@ -24,3 +24,11 @@ Run everything from the repo root, always passing a path (pytest and ruff discov
 - SQL Server integration tests (need local SQL Server, `ETL_SQLSERVER_DSN`): `.venv/Scripts/python.exe -m pytest backend/tests -m sqlserver -q`
 - Lint: `.venv/Scripts/python.exe -m ruff check backend` and `.venv/Scripts/python.exe -m ruff format --check backend`
 - Types: `.venv/Scripts/python.exe -m mypy --config-file backend/pyproject.toml backend/src`
+- API server: `.venv/Scripts/python.exe -m uvicorn etl_studio.api.app:create_app --factory --reload`
+
+## Frontend (`frontend/`, Node 24, npm; exact versions via `frontend/.npmrc`)
+Run from the repo root with `npm --prefix frontend run <script>`:
+- `dev` (proxies `/api` → backend on :8000), `dev:mock` (simulated build conversation, `VITE_MOCK_BUILD=1`)
+- `test` (Vitest), `typecheck` (`tsc -b`), `lint` (oxlint), `e2e` (Playwright), `build`
+- Brand fonts/gradient/logo go in git-ignored `frontend/public/brand/` (Graphik licence pending); see `frontend/README.md`.
+- Colours only from `frontend/src/styles/theme.css` tokens; `src/test/brand-guard.test.ts` enforces it.

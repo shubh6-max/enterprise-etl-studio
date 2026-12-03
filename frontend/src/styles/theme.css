@@ -1,0 +1,59 @@
+/* Daylight theme (spec §7.3). The only place colour values may appear. */
+@import "tailwindcss";
+
+@theme {
+  --color-*: initial;
+  --color-purple: #220047;
+  --color-peach: #FFA497;
+  --color-light-mint: #B3EEE1;
+  --color-mint: #2ECDAA;
+  --color-light-pink: #FFC5CF;
+  --color-pink: #FB5B66;
+  --color-light-blue: #C9DEF4;
+  --color-blue: #478BDB;
+  --color-light-brown: #EBE3D6;
+  --color-light-grey: #E4EAEA;
+  --color-grey: #7C8795;
+  --color-white: #FFFFFF;
+
+  --font-sans: "Graphik", system-ui, sans-serif;
+  --font-display: "Graphik Compact", "Graphik", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", Consolas, "Courier New", monospace;
+
+  --animate-breathe: breathe 2.2s ease-in-out infinite;
+  @keyframes breathe {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-peach) 65%, transparent); }
+    50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-peach) 0%, transparent); }
+  }
+}
+
+:root {
+  --ease-ui: 180ms;
+}
+
+/* Brand fonts live in git-ignored public/brand/ (Graphik web licence pending, spec §10). */
+@font-face { font-family: "Graphik"; src: url("/brand/Graphik-Light.otf"); font-weight: 300; font-display: swap; }
+@font-face { font-family: "Graphik"; src: url("/brand/Graphik-Regular.otf"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Graphik"; src: url("/brand/Graphik-Medium.otf"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Graphik Compact"; src: url("/brand/GraphikCompact-Light.otf"); font-weight: 300; font-display: swap; }
+@font-face { font-family: "Graphik Compact"; src: url("/brand/GraphikCompact-Regular.otf"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Graphik Compact"; src: url("/brand/GraphikCompact-Medium.otf"); font-weight: 500; font-display: swap; }
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--color-white);
+    color: var(--color-purple);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4, button, label { font-family: var(--font-display); }
+  :focus-visible { outline: 2px solid var(--color-purple); outline-offset: 2px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
