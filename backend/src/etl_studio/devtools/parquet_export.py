@@ -9,6 +9,7 @@ import argparse
 import os
 import re
 import sys
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -28,37 +29,55 @@ def export_table(
 ) -> int:
     """Stream ``select_sql`` into a Parquet file at ``out_path``; return the row count.
 
-    The Arrow schema comes from the first batch (null-only columns become strings) and later
-    batches are cast to it. ponytail: a later value that can't cast (e.g. a wider DECIMAL than
-    the first batch saw) raises; pass a larger --batch-size or an explicit CAST if that bites.
+    DECIMAL columns take precision/scale from ``cursor.description`` (pyodbc reports them);
+    other types come from the first batch (null-only columns become strings) and later batches
+    are cast to that schema. The file is written beside the target and renamed into place only
+    on success, so a failed export never leaves a readable, truncated file in the output folder.
     """
     if batch_size < 1:
         raise ValueError("The batch size must be at least 1.")
+    partial = out_path.with_name(out_path.name + ".partial")
     cursor = conn.cursor()
+    writer: pq.ParquetWriter | None = None
     try:
         cursor.execute(select_sql)
-        names = [d[0] for d in cursor.description]
-        writer: pq.ParquetWriter | None = None
+        desc = list(cursor.description)
+        names = [d[0] for d in desc]
         total = 0
-        try:
-            while rows := cursor.fetchmany(batch_size):
-                batch = pa.table({n: [r[i] for r in rows] for i, n in enumerate(names)})
-                if writer is None:
-                    schema = pa.schema(
-                        f.with_type(pa.string()) if pa.types.is_null(f.type) else f
-                        for f in batch.schema
-                    )
-                    writer = pq.ParquetWriter(out_path, schema)
-                writer.write_table(batch.cast(writer.schema))
-                total += len(rows)
-            if writer is None:  # empty result: keep the columns, all strings
-                writer = pq.ParquetWriter(out_path, pa.schema((n, pa.string()) for n in names))
-        finally:
-            if writer is not None:
-                writer.close()
+        while rows := cursor.fetchmany(batch_size):
+            batch = pa.table({n: [r[i] for r in rows] for i, n in enumerate(names)})
+            if writer is None:
+                schema = pa.schema(
+                    f.with_type(_column_type(d, f.type))
+                    for d, f in zip(desc, batch.schema, strict=True)
+                )
+                writer = pq.ParquetWriter(partial, schema)
+            writer.write_table(batch.cast(writer.schema))
+            total += len(rows)
+        if writer is None:  # empty result: keep the columns
+            writer = pq.ParquetWriter(
+                partial, pa.schema((d[0], _column_type(d, pa.null())) for d in desc)
+            )
+        writer.close()
+        writer = None
+        os.replace(partial, out_path)
         return total
+    except BaseException:
+        if writer is not None:
+            writer.close()
+        partial.unlink(missing_ok=True)
+        raise
     finally:
         cursor.close()
+
+
+def _column_type(desc: tuple[Any, ...], inferred: Any) -> Any:
+    """Arrow type for one column: declared DECIMAL(p, s) wins; unknown (all-null) is string."""
+    padded = tuple(desc) + (None,) * 7  # PEP 249 7-tuple; tolerate shorter ones
+    type_code, p, s = padded[1], padded[4], padded[5]
+    if type_code is Decimal and isinstance(p, int) and isinstance(s, int) and 0 < p <= 76:
+        return pa.decimal128(p, s) if p <= 38 else pa.decimal256(p, s)
+    return pa.string() if pa.types.is_null(inferred) else inferred
 
 
 def output_name(schema: str, table: str) -> str:

@@ -98,7 +98,9 @@ def upgrade() -> None:
             name=op.f("fk_pipeline_versions_pipeline_id_pipelines"),
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_pipeline_versions")),
-        sa.UniqueConstraint("pipeline_id", "number", name=op.f("uq_pipeline_versions_pipeline_id")),
+        sa.UniqueConstraint(
+            "pipeline_id", "number", name=op.f("uq_pipeline_versions_pipeline_id_number")
+        ),
     )
     op.create_table(
         "approvals",

@@ -313,6 +313,30 @@ def test_config_rejects_connection_string_as_env_name() -> None:
         SqlServerConfig(dsn_env="Server=x;PWD=y", target_database="E", source_databases=[])
 
 
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"target_schema": "scratch"}, "scratch schema must be different"),
+        ({"target_schema": "SCRATCH"}, "scratch schema must be different"),
+        ({"target_schema": "  "}, "target schema can't be blank"),
+        ({"scratch_schema": ""}, "scratch schema can't be blank"),
+        ({"target_database": " "}, "target database can't be blank"),
+        ({"source_databases": ["Sales", " "]}, "source database names can't be blank"),
+    ],
+)
+def test_config_rejects_settings_the_guard_cannot_use(
+    overrides: dict[str, Any], message: str
+) -> None:
+    # Final review Important 1: these used to be stored, then 500 on every adapter call.
+    base: dict[str, Any] = {
+        "dsn_env": "ETL_SQLSERVER_DSN",
+        "target_database": "E",
+        "source_databases": [],
+    }
+    with pytest.raises(ValidationError, match=message):
+        SqlServerConfig(**{**base, **overrides})
+
+
 @pytest.mark.parametrize("name", ["", "lower", "1DSN", "A-B", "A B", "A\n"])
 def test_config_rejects_malformed_env_names(name: str) -> None:
     with pytest.raises(ValidationError):

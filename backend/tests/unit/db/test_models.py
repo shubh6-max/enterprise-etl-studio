@@ -150,6 +150,8 @@ def test_constraint_names_follow_convention_and_match_migration(tmp_path: Path) 
         created.dispose()
     assert migrated_names["connections"][:2] == ("pk_connections", ["uq_connections_name"])
     assert migrated_names["pipeline_versions"][2] == ["fk_pipeline_versions_pipeline_id_pipelines"]
+    # Multi-column unique constraints name every column (final review: was ..._pipeline_id).
+    assert migrated_names["pipeline_versions"][1] == ["uq_pipeline_versions_pipeline_id_number"]
 
 
 def test_importing_db_package_registers_models() -> None:

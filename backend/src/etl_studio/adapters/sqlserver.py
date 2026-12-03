@@ -17,7 +17,7 @@ from dataclasses import replace
 from typing import Any, Self
 
 import pyodbc  # type: ignore[import-not-found]  # ships pyodbc.pyi but no py.typed
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session, sessionmaker
 
 from etl_studio.adapters.base import ColumnInfo, ConnectionCheck, TableInfo, TableRef
@@ -43,6 +43,22 @@ class SqlServerConfig(BaseModel):
     scratch_schema: str = "scratch"
     source_databases: list[str]
     file_folder: str | None = None
+
+    @model_validator(mode="after")
+    def _usable_by_guard(self) -> Self:
+        # Mirrors GuardContext's checks so a bad config is a 422 at save time, not a 500 later.
+        for label, value in (
+            ("target database", self.target_database),
+            ("target schema", self.target_schema),
+            ("scratch schema", self.scratch_schema),
+        ):
+            if not value.strip():
+                raise ValueError(f"The {label} can't be blank.")
+        if any(not db.strip() for db in self.source_databases):
+            raise ValueError("The source database names can't be blank.")
+        if _fold(self.scratch_schema) == _fold(self.target_schema):
+            raise ValueError("The scratch schema must be different from the target schema.")
+        return self
 
 
 def _fold(name: str) -> str:

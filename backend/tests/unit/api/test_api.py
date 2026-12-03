@@ -88,6 +88,15 @@ def test_dsn_value_instead_of_env_name_422(client: TestClient) -> None:
     assert "Enter the name of an environment variable, not the connection string itself." in r.text
 
 
+def test_scratch_equal_to_target_schema_is_422_not_500(client: TestClient) -> None:
+    same = {**VALID, "config": {**VALID["config"], "target_schema": "scratch"}}
+    r = client.post("/connections", json=same)
+    assert r.status_code == 422 and "scratch schema must be different" in r.text
+    cid = client.post("/connections", json=VALID).json()["id"]
+    r = client.patch(f"/connections/{cid}", json={"config": same["config"]})
+    assert r.status_code == 422
+
+
 def test_validation_errors_never_echo_input(client: TestClient) -> None:
     bad = {**VALID, "config": {**VALID["config"], "target_database": {"pwd": "hunter2"}}}
     r = client.post("/connections", json=bad)
