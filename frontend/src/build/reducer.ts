@@ -136,18 +136,29 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       if (s.openGate?.gate_id !== a.gate_id) return s
       return { ...s, openGate: null, timeline: updateGateItem(s, { resolved: true }) }
 
-    case 'error':
+    case 'error': {
+      // A decision that failed to reach the server must be retryable: clear it on the open gate.
+      const timeline = s.openGate ? updateGateItem(s, { decision: null }) : s.timeline
       return {
         ...s,
         status: 'error',
         error: a.message,
         turnEnded: true,
-        timeline: [...s.timeline, { kind: 'error', id: nextId(s), text: a.message }],
+        timeline: [...timeline, { kind: 'error', id: nextId(s), text: a.message }],
       }
+    }
 
     case 'stream.closed':
       if (s.status === 'error') return s
-      if (!s.turnEnded) return { ...s, status: 'error', error: LOST_CONNECTION, turnEnded: true }
+      if (!s.turnEnded) {
+        return {
+          ...s,
+          status: 'error',
+          error: LOST_CONNECTION,
+          turnEnded: true,
+          timeline: [...s.timeline, { kind: 'error', id: nextId(s), text: LOST_CONNECTION }],
+        }
+      }
       return { ...s, status: s.openGate ? 'waiting' : 'idle' }
 
     case 'tab.selected':

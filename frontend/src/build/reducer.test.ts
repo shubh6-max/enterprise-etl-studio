@@ -94,6 +94,16 @@ test('deciding records the decision, then gate.resolved closes the gate', () => 
   expect(s.timeline.at(-1)).toMatchObject({ kind: 'gate', resolved: true, decision: { decision: 'approve' } })
 })
 
+test('an error while deciding re-opens the gate for another try', () => {
+  const s = run([
+    REVIEW,
+    { type: 'gate.deciding', decision: { decision: 'approve' } },
+    { type: 'error', message: "Can't reach the ETL Studio service. Start the backend and try again." },
+  ])
+  expect(s.openGate).toEqual(REVIEW)
+  expect(s.timeline.find((i) => i.kind === 'gate')).toMatchObject({ decision: null, resolved: false })
+})
+
 test('message during an open gate keeps it open', () => {
   const s = run([REVIEW, { type: 'user.sent', text: 'why?' }, { type: 'message.delta', message_id: 'm2', text: 'Because.' }, { type: 'message.done', message_id: 'm2' }, { type: 'stream.closed' }])
   expect(s.openGate).toEqual(REVIEW)
@@ -119,6 +129,7 @@ test('stream end without done stops working', () => {
   ])
   expect(s.status).toBe('error')
   expect(s.error).toBe(LOST_CONNECTION)
+  expect(s.timeline.at(-1)).toMatchObject({ kind: 'error', text: LOST_CONNECTION })
   expect(LOST_CONNECTION).toBe('The connection to the build was lost. Send your message again to continue.')
 })
 

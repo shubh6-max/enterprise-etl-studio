@@ -1,8 +1,15 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
 import { json, stubFetch } from '../test/fetch'
 import { renderAt } from '../test/render'
+
+beforeEach(() => {
+  stubFetch({
+    'GET /api/connections': () => json([]),
+    'GET /api/llm/providers': () => json([]),
+  })
+})
 
 test('root redirects to build', () => {
   renderAt('/')
@@ -20,7 +27,6 @@ test('rail has the five destinations with tooltips', () => {
 
 test('rail navigates by keyboard', async () => {
   const user = userEvent.setup()
-  stubFetch({ 'GET /api/connections': () => json([]) })
   renderAt('/build')
   const target = screen.getByRole('link', { name: 'Data sources' })
   while (document.activeElement !== target) await user.tab()

@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router'
 import { EmptyScreen } from './EmptyScreen'
+import { BuildScreen } from '../build/BuildScreen'
+import { ThreadsApiProvider } from '../build/ThreadsApiContext'
 import { SourcesScreen } from '../sources/SourcesScreen'
 import { Rail } from './Rail'
 
@@ -11,7 +13,14 @@ export function AppShell() {
       <main className="min-h-0 min-w-0 overflow-auto">
         <Routes>
           <Route path="/" element={<Navigate to="/build" replace />} />
-          <Route path="/build" element={<EmptyScreen title="New pipeline" body="The build workspace is on its way." />} />
+          <Route
+            path="/build"
+            element={
+              <ThreadsApiProvider>
+                <BuildScreen />
+              </ThreadsApiProvider>
+            }
+          />
           <Route path="/sources" element={<SourcesScreen />} />
           <Route
             path="/pipelines"
