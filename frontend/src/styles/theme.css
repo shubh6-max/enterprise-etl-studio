@@ -1,7 +1,8 @@
 /* Daylight theme (spec §7.3). The only place colour values may appear. */
 @import "tailwindcss";
 
-@theme {
+/* static: emit every token as a CSS variable (Monaco's theme reads them at runtime). */
+@theme static {
   --color-*: initial;
   --color-purple: #220047;
   --color-peach: #FFA497;
@@ -52,6 +53,39 @@
   }
   h1, h2, h3, h4, button, label { font-family: var(--font-display); }
   :focus-visible { outline: 2px solid var(--color-purple); outline-offset: 2px; }
+}
+
+/* Workspace backdrop: the brand grain gradient, with a token gradient if the image is absent. */
+@utility workspace-backdrop {
+  background-color: var(--color-light-brown);
+  background-image: url("/brand/New_Gradient-02.jpg"),
+    linear-gradient(135deg, var(--color-light-brown), var(--color-light-blue));
+  background-size: cover;
+  background-position: center;
+}
+
+/* Neuron-grid corner marks in peach frame the active artifact (spec §7.3). */
+@utility artifact-frame {
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-color: var(--color-peach);
+    border-style: solid;
+    pointer-events: none;
+  }
+  &::before {
+    top: -5px;
+    left: -5px;
+    border-width: 1.5px 0 0 1.5px;
+  }
+  &::after {
+    bottom: -5px;
+    right: -5px;
+    border-width: 0 1.5px 1.5px 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

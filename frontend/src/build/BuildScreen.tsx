@@ -6,6 +6,7 @@ import { ConversationHeader } from './ConversationHeader'
 import { Timeline } from './Timeline'
 import { useBuild } from './useBuild'
 import { useThreadsApi } from './ThreadsApiContext'
+import { Workspace } from './workspace/Workspace'
 
 const NO_PROVIDER = 'Configure an LLM provider in the backend .env, then reload.'
 const NO_CONNECTION = 'Add a data source first.'
@@ -62,7 +63,11 @@ export function BuildScreen() {
           onSend={onSend}
         />
       </section>
-      <section aria-label="Workspace" className="min-h-0 bg-light-brown/40" />
+      <Workspace
+        state={state}
+        onSelectTab={build.selectTab}
+        scratchSchema={connections.data?.find((c) => c.id === connectionId)?.config.scratch_schema ?? 'scratch'}
+      />
     </div>
   )
 }
