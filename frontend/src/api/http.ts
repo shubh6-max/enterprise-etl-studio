@@ -22,7 +22,8 @@ export class ApiError extends Error {
 // pydantic prefixes model-validator messages with "Value error, ".
 const clean = (msg: string) => msg.replace(/^Value error, /, '')
 
-async function errorFrom(response: Response): Promise<ApiError> {
+/** Build an ApiError (one plain sentence) from a non-OK response. */
+export async function apiErrorFrom(response: Response): Promise<ApiError> {
   const generic = `Something went wrong (HTTP ${response.status}). Try again.`
   let body: unknown
   try {
@@ -57,7 +58,7 @@ export async function apiFetch<T>(path: string, init: RequestInit & { json?: unk
   } catch {
     throw new ApiError(0, SERVICE_DOWN)
   }
-  if (!response.ok) throw await errorFrom(response)
+  if (!response.ok) throw await apiErrorFrom(response)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
