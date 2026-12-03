@@ -54,3 +54,8 @@ select = ["E", "F", "I", "B", "UP", "S"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
+
+[[tool.mypy.overrides]]
+# pyarrow ships no type information; treat it as Any rather than add a stubs package.
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
