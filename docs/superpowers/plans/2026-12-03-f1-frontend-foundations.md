@@ -10,6 +10,12 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-02-etl-studio-revamp-design.md`, chiefly §6.8 (API and SSE event names), §7 (frontend) and §10 (Graphik licence open item).
 
+**Deliberately not used yet (spec §7.1 names them):**
+- **Zustand:** build state is one `useReducer`, and there is no cross-screen UI state yet.
+- **Motion:** F1's only motion (the breathing step and 180 ms transitions) is CSS.
+
+Add each when a screen needs it; Motion arrives with the deploy cascade in Phase 3.
+
 **Owner decisions for this plan:**
 - **Scope:** shell, real screens, and a mocked Build workspace. This plan runs ahead of backend Phase 2.
 - **Execution:** inline.
