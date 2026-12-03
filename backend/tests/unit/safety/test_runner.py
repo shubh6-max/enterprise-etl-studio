@@ -228,6 +228,43 @@ def test_deploy_blank_approval_id_is_missing(
     assert row.outcome == "rejected" and row.approval_id is None
 
 
+@pytest.mark.parametrize(
+    ("operation", "sql", "approval_id"),
+    [
+        (Operation.DEPLOY, "CREATE TABLE main.t (a INT)", "  "),  # whitespace is no approval
+        (Operation.DEPLOY, "CREATE TABLE main.t (a INT)", "no-such-approval"),  # typo or stale id
+        (Operation.READ, "SELECT 1 AS a", "no-such-approval"),
+        (Operation.SCRATCH_WRITE, "CREATE TABLE scratch.t (a INT)", "no-such-approval"),
+    ],
+)
+def test_unknown_approval_id_is_rejected_before_execution(
+    runner: GuardedRunner,
+    audit_rows: Callable[[], list[AuditLog]],
+    calls: list[str],
+    operation: Operation,
+    sql: str,
+    approval_id: str,
+) -> None:
+    with pytest.raises(SqlRejected) as e:
+        runner.run(sql, operation, approval_id=approval_id)
+    assert e.value.reason == "This change needs an approval before it can run."
+    (row,) = audit_rows()  # exactly one row, and the FK did not trip on the bogus id
+    assert row.outcome == "rejected" and row.operation == operation.value
+    assert row.approval_id is None and row.sql_text == sql
+    assert calls == []  # connect() was never called, so nothing ran or committed
+
+
+def test_approval_id_is_stripped_before_lookup_and_audit(
+    runner: GuardedRunner,
+    session_factory: sessionmaker[Session],
+    audit_rows: Callable[[], list[AuditLog]],
+) -> None:
+    approval_id = _make_approval(session_factory)
+    runner.run("SELECT 1 AS a", Operation.READ, approval_id=f"  {approval_id}\n")
+    (row,) = audit_rows()
+    assert row.outcome == "ok" and row.approval_id == approval_id
+
+
 # --- run: rejection and failure ----------------------------------------------------------------
 
 

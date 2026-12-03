@@ -12,9 +12,10 @@ exception is not chained (a driver message can quote the connection string).
 Known limitations:
 - An audit-write failure propagates (never swallowed), so if the app database is down after a
   statement committed, that statement has no audit row and the caller sees the audit error.
-- For DEPLOY only the presence of `approval_id` is checked here; the database's foreign key on
-  audit_log.approval_id rejects an unknown id, but matching it to the version's content hash is
-  the approvals layer's job.
+- `approval_id` (any operation) is stripped, and must name an existing approval row, else the
+  statement is rejected before anything executes (the audit row then records no approval id).
+  DEPLOY additionally requires one. Only existence is checked: matching the approval to the
+  version's content hash is the approvals layer's job.
 """
 
 import time
@@ -25,7 +26,7 @@ from typing import Any, Protocol
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from etl_studio.db.models import AuditLog
+from etl_studio.db.models import Approval, AuditLog
 from etl_studio.logging import redact_text
 from etl_studio.safety.sql_guard import (
     GuardContext,
@@ -92,14 +93,21 @@ class GuardedRunner:
     ) -> StatementResult:
         """Guard, execute and audit one statement; `?` placeholders bind from `params`."""
         started = time.perf_counter()
-        approval_id = approval_id or None  # a blank id means none; it must not hit the audit FK
+        approval_id = (approval_id or "").strip() or None  # blank means none
+        audited_approval: str | None = None  # only an id known to exist may reach the audit FK
         try:
-            # Checked before the guard so a deploy without approval never reaches the database.
-            if operation is Operation.DEPLOY and not approval_id:
+            # Both checks come before the guard and connect(), so nothing executes without them.
+            if approval_id is not None:
+                if not self._approval_exists(approval_id):
+                    raise SqlRejected(NEEDS_APPROVAL)
+                audited_approval = approval_id
+            elif operation is Operation.DEPLOY:
                 raise SqlRejected(NEEDS_APPROVAL)
             executed = check_statement(sql, operation, self._ctx)
         except SqlRejected as exc:
-            self._audit(operation, sql, approval_id, "rejected", _elapsed_ms(started), exc.reason)
+            self._audit(
+                operation, sql, audited_approval, "rejected", _elapsed_ms(started), exc.reason
+            )
             raise
 
         try:
@@ -162,6 +170,10 @@ class GuardedRunner:
                 cursor.close()
         # Timed after the commit, so duration covers the whole database round trip.
         return StatementResult(columns, rows, rowcount, _elapsed_ms(started))
+
+    def _approval_exists(self, approval_id: str) -> bool:
+        with self._session_factory() as session:
+            return session.get(Approval, approval_id) is not None
 
     def _audit(
         self,
